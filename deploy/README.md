@@ -1,8 +1,9 @@
 # Runner deployment
 
 One dedicated runner is the **only machine that writes the database**; every other
-machine stays read-only. Current runner (2026-10): the Ubuntu desktop VM
-(`ubuntu-vm`, GPU), which expires in a few months. Nothing is VM-specific: all state
+machine stays read-only. Current runner (2026-12-04): the M2 MacBook Pro (`m2.local`),
+which took over from the Ubuntu desktop VM (`ubuntu-vm`, 2026-10 to 2026-11). Nothing
+is machine-specific: all state
 (DB, PDFs, wiki, CrossRef cache, reports) lives in Dropbox, and a runner holds only
 the repo checkout, the Poetry venvs, `.env`, and the local EZproxy Chrome profile.
 
@@ -219,7 +220,7 @@ profile while it is already open; Chrome profiles are single-process resources.
 
 | Concern | Machine |
 |---|---|
-| All writes (collect, scrape, download, abstracts, verify, wiki state) | Runner (Ubuntu VM) |
+| All writes (collect, scrape, download, abstracts, verify, wiki state) | Runner (M2 MacBook Pro) |
 | Wiki summaries (Docling + LLM passes, no database) | Wiki worker (Intel Mac at home, docling-serve in Colima) |
 | Ad-hoc queries, wiki reading, deep-writer | Any machine (read-only) |
 | Manual maintenance scripts | Runner, outside run windows |

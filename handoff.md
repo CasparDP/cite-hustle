@@ -4,6 +4,11 @@ Updated: 2026-10-05 (duplicate-DOI merge; print years, front-matter cleanup, HTM
 
 ## Current state
 
+- **Runner moved to the M2 (2026-12-04).** The VM stopped (usage limit); the M2 runs every
+  DB write in split mode, and the mac mini keeps running `wiki-work`. A stale
+  `articles.duckdb.wal` from 2026-11-29 (948 duplicate `scrape_ssrn` log rows, no other
+  changes) was moved to `.db-backups/20261204-113038-stale-wal/` instead of being replayed.
+  The VM notes below are history.
 - **Runner is the Ubuntu desktop VM** (`ubuntu-vm`, GPU, expires in a few months). It is
   the only DB writer and runs everything, including verify and wiki ingestion. The Macs
   stay read-only. Setup is machine-agnostic: `make doctor` plus the Linux/macOS
@@ -113,7 +118,7 @@ make process
 
 ## Guardrails
 
-- One writer only. Never run write commands on a Mac while the VM is the runner.
+- One writer only: the M2. Never run write commands on the M4, the mini, or the VM.
 - If Cloudflare blocks (scrape aborts), stop and wait hours; do not retry in a loop.
 - `pdf_files`/`pdf_candidates` semantics and `tests/test_ssrn_blocking.py` are locked.
 - Dead code to consider removing (not done): `collectors/pdf_downloader.py`.
