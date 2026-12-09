@@ -38,6 +38,21 @@ _PLACEHOLDER_MARKERS = (
     "your use of the jstor archive indicates your acceptance",
     "the author offers insight into the paper presented",
 )
+# Paper text served as an abstract when a paper has none (2026-12 dry run, mostly OpenAlex):
+# acknowledgments, the publisher's editorial note, or body text cut mid-word ("dard regression...")
+_NOT_ABSTRACT_MARKERS = (
+    "search for more papers by this author",  # publisher page header
+    "get access",
+    "remaining errors are",
+    "helpful comments",
+    "helpful discussions",
+    "excellent research assistance",
+)
+_EDITORIAL_NOTE = re.compile(r"^th(is|e) (paper|article) was accepted by")
+_PAGE_HEADER = re.compile(r"volume \d+, ?issue \d+")
+_AFFILIATION = re.compile(r"^[\w .,'-]{2,60}: (department|school|faculty) of")
+# Acknowledgments and page headers open such text; a footnote later in an introduction is fine
+_ACK_WINDOW = 300
 _ABSTRACT_START = re.compile(
     r"Date Written:\s*[A-Z][a-z]+\s+\d{1,2},\s*\d{4}|Date Written:\s*[A-Z][a-z]+\s+\d{4}"
 )
@@ -61,7 +76,7 @@ def _loose(text: Optional[str]) -> str:
     """Lowercase with markup removed and dashes, quotes and spaces unified (keeps punctuation)."""
     text = re.sub(r"<[^>]+>", " ", html.unescape(text or "")).lower()
     text = re.sub(r"[\u2010-\u2015]", "-", text)
-    text = re.sub(r"[\u2018\u2019\u201c\u201d]", "'", text)
+    text = re.sub(r"[\u2018\u2019\u201c\u201d\"]", "'", text)
     return " ".join(text.split())
 
 
@@ -80,11 +95,22 @@ def is_citation_header(title: Optional[str], text: Optional[str]) -> bool:
 def usable_comparator(title: Optional[str], text: Optional[str], strict: bool = True) -> bool:
     """A DOI-exact abstract fit to judge (and replace) another one.
 
-    Never junk or a citation header. With strict (OpenAlex, Semantic Scholar, which
+    Never junk, a citation header, or paper text instead of an abstract (acknowledgments,
+    an editorial note, a fragment starting mid-word). With strict (OpenAlex, Semantic Scholar, which
     sometimes hold author biographies or OCR garbage) it must also mention a word of the
     title (4+ letters); publisher-deposited CrossRef abstracts need not.
     """
     if not text or is_junk(text) or is_citation_header(title, text):
+        return False
+    loose = _loose(text)
+    plain = re.sub(r"<[^>]+>", " ", html.unescape(text)).lstrip()  # CrossRef wraps in <jats:p>
+    if (
+        plain[:1].islower()
+        or _EDITORIAL_NOTE.match(loose)
+        or _AFFILIATION.match(loose)
+        or _PAGE_HEADER.search(loose[:_ACK_WINDOW])
+        or any(marker in loose[:_ACK_WINDOW] for marker in _NOT_ABSTRACT_MARKERS)
+    ):
         return False
     if not strict:
         return True

@@ -240,3 +240,49 @@ def test_unusable_comparators_are_rejected():
     # Publisher (CrossRef) abstracts need not repeat a title word
     assert not ac.usable_comparator("Truncating Optimism", "Consensus estimates matter.")
     assert ac.usable_comparator("Truncating Optimism", "Consensus estimates matter.", strict=False)
+
+
+def test_paper_text_is_not_a_comparator():
+    title = "The Economics of Copyright \u201cFair Use\u201d in a Networked World"
+    real = "We study how fair use rules shape copyright incentives in networked markets."
+    assert ac.usable_comparator(title, real)
+    # Citation header with straight quotes against a title with curly quotes
+    assert not ac.usable_comparator(
+        title, 'The Economics of Copyright "Fair Use" in a Networked World by Benjamin Klein.'
+    )
+    # Body text cut mid-word, acknowledgments, the publisher's editorial note
+    assert not ac.usable_comparator(title, "dard regression techniques on copyright fair use data")
+    assert not ac.usable_comparator(
+        title, "<jats:p>dard regression techniques on copyright fair use</jats:p>", strict=False
+    )
+    assert not ac.usable_comparator(
+        title, "Generous referee; remaining errors are my own. Fair use."
+    )
+    assert not ac.usable_comparator(
+        title, "Garfinkel: Department of Economics, University of California. Fair use."
+    )
+    assert not ac.usable_comparator(
+        title,
+        "Contemporary Accounting ResearchVolume 29, Issue 2 p. 621-654 Fair Use. "
+        "JANE DOE Rutgers UniversitySearch for more papers by this author",
+    )
+    # An acknowledgment footnote after a real opening does not reject it
+    intro = "We study fair use and copyright in networked markets. " * 6
+    assert ac.usable_comparator(title, intro + "We thank Jane Doe for helpful comments.")
+    # The same words in a real abstract do not reject it
+    assert ac.usable_comparator(
+        title, "We study remaining errors in copyright fair use rulings and research assistance."
+    )
+    assert not ac.usable_comparator(
+        title, "We thank the editor for very helpful comments on copyright and fair use."
+    )
+    assert not ac.usable_comparator(
+        title,
+        "This paper was accepted by Jane Doe, copyright. Conflict of Interest Statement: none.",
+        strict=False,
+    )
+    # A real abstract that mentions acceptance or a conflict of interest stays usable
+    assert ac.usable_comparator(
+        title,
+        "We matched students accepted by similar colleges; fair use of copyright data.",
+    )
