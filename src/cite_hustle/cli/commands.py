@@ -800,6 +800,12 @@ def verify_abstracts(ctx, limit, rerun, report):
     help="Where the pre-apply DB copy goes",
 )
 @click.option(
+    "--backup/--no-backup",
+    default=True,
+    show_default=True,
+    help="Copy the DB before --apply (the pipeline skips it; the CSV is an audit, not a rollback)",
+)
+@click.option(
     "--cache-dir",
     type=click.Path(path_type=Path),
     default=None,
@@ -812,7 +818,7 @@ def verify_abstracts(ctx, limit, rerun, report):
     help="CSV of replacements (default: reports dir)",
 )
 @click.pass_context
-def cross_check_abstracts(ctx, apply, sources, limit, rerun, backup_dir, cache_dir, report):
+def cross_check_abstracts(ctx, apply, sources, limit, rerun, backup_dir, backup, cache_dir, report):
     """
     Compare abstracts from fuzzy-matched sources (SSRN, NBER) with a DOI-exact abstract.
 
@@ -902,20 +908,27 @@ def cross_check_abstracts(ctx, apply, sources, limit, rerun, backup_dir, cache_d
     if not decisions:
         return
 
-    db.conn.execute("CHECKPOINT")
-    db_file = Path(db.db_path)  # the file this connection opened
-    backup = backup_dir / datetime.now().strftime("%Y%m%d-%H%M%S")
-    backup.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(db_file, backup / db_file.name)
-    click.echo(f"\nBackup: {backup / db_file.name}")
+    if backup:
+        db.conn.execute("CHECKPOINT")
+        db_file = Path(db.db_path)  # the file this connection opened
+        target = backup_dir / datetime.now().strftime("%Y%m%d-%H%M%S")
+        target.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(db_file, target / db_file.name)
+        click.echo(f"\nBackup: {target / db_file.name}")
 
-    for doi, status, score, source, _, exact in decisions:
-        if status == "no_comparator" and not complete:
-            continue  # a source failed: try these again next run
-        if status == "replaced":
-            repo.set_abstract(doi, exact)
-            repo.log_processing(doi, "cross_check_abstract", "replaced", source)
-        repo.record_abstract_check(doi, status, score, source or "none")
+    db.conn.begin()  # all or nothing: the pipeline runs this without a backup
+    try:
+        for doi, status, score, source, _, exact in decisions:
+            if status == "no_comparator" and not complete:
+                continue  # a source failed: try these again next run
+            if status == "replaced":
+                repo.set_abstract(doi, exact)
+                repo.log_processing(doi, "cross_check_abstract", "replaced", source)
+            repo.record_abstract_check(doi, status, score, source or "none")
+    except Exception:
+        db.conn.rollback()
+        raise
+    db.conn.commit()
     click.echo(f"Recorded {len(decisions):,} checks, replaced {len(replaced):,} abstracts")
     if replaced:
         db.create_fts_indexes()
@@ -1199,7 +1212,13 @@ def pipeline(ctx, profile, stages_csv, year, report):
         "download": lambda: ctx.invoke(download),
         "fallbacks": lambda: ctx.invoke(resolve_fallbacks, limit=settings.fallback_batch),
         "institutional": lambda: ctx.invoke(institutional, limit=settings.institutional_batch),
-        "verify": lambda: (ctx.invoke(verify_pdfs), ctx.invoke(verify_abstracts)),
+        # Cross-check before verify-abstracts: a current PDF check of an abstract excludes
+        # it from the cross-check, and the PDF check only flags while the cross-check replaces
+        "verify": lambda: (
+            ctx.invoke(verify_pdfs),
+            ctx.invoke(cross_check_abstracts, apply=True, backup=False),
+            ctx.invoke(verify_abstracts),
+        ),
         "ingest": lambda: ctx.invoke(wiki_ingest),
         "index": lambda: ctx.invoke(wiki_index),
         "fts": lambda: ctx.invoke(rebuild_fts),

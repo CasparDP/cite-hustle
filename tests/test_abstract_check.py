@@ -286,3 +286,44 @@ def test_paper_text_is_not_a_comparator():
         title,
         "We matched students accepted by similar colleges; fair use of copyright data.",
     )
+
+
+def test_cross_check_apply_is_all_or_nothing(repo, tmp_path, monkeypatch):
+    from cite_hustle.cli import commands
+
+    for doi in ("10.1/f1", "10.1/f2"):
+        add_article(repo, doi, title="Strategic Arbitrage in Segmented Markets")
+        repo.insert_ssrn_page(doi, f"https://ssrn.com/{doi}", None, None, OTHER, 90)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    exact = [{"DOI": d, "abstract": ABSTRACT} for d in ("10.1/f1", "10.1/f2")]
+    (cache / "cache_0000-0000_2024.json").write_text(json.dumps(exact))
+
+    real = repo.record_abstract_check
+
+    def fail_second(doi, *args):
+        if doi == "10.1/f2":
+            raise RuntimeError("disk full")
+        real(doi, *args)
+
+    monkeypatch.setattr(repo, "record_abstract_check", fail_second)
+    result = CliRunner().invoke(
+        commands.cross_check_abstracts,
+        [
+            "--sources",
+            "crossref",
+            "--cache-dir",
+            str(cache),
+            "--report",
+            str(tmp_path / "r.csv"),
+            "--apply",
+            "--no-backup",
+            "--backup-dir",
+            str(tmp_path / "bk"),
+        ],
+        obj={"repo": repo, "db": repo.db},
+    )
+    assert isinstance(result.exception, RuntimeError)
+    assert not (tmp_path / "bk").exists()
+    assert repo.get_ssrn_page_by_doi("10.1/f1")["abstract"] == OTHER  # rolled back
+    assert repo.conn.execute("SELECT count(*) FROM abstract_checks").fetchone() == (0,)
